@@ -1,7 +1,7 @@
 name: CI
 
 # Every push builds and tests the adapter on Windows, Linux and macOS. A green
-# push to main publishes a release with the three programs. Releases are
+# push to stable publishes a release with the three programs. Releases are
 # permanent history.
 on:
   push:
@@ -68,7 +68,7 @@ jobs:
           path: dist/${{ matrix.asset }}
 
   release:
-    if: github.ref == 'refs/heads/main' && github.event_name == 'push'
+    if: github.ref == 'refs/heads/stable' && github.event_name == 'push' && github.event.created != true
     needs: [test]
     runs-on: ubuntu-24.04
     permissions:
