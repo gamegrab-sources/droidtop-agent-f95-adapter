@@ -7,6 +7,15 @@ on:
   push:
   pull_request:
   workflow_dispatch:
+    inputs:
+      publish:
+        description: Publish the exact selected release branch after tests
+        type: boolean
+        default: false
+      source_sha:
+        description: Exact full release branch SHA (required for manual publication)
+        type: string
+        default: ""
 
 permissions:
   contents: read
@@ -68,7 +77,7 @@ jobs:
           path: dist/${{ matrix.asset }}
 
   release:
-    if: github.ref == 'refs/heads/stable' && github.event_name == 'push' && github.event.created != true
+    if: github.server_url == 'https://github.com' && github.ref_type == 'branch' && contains(fromJSON('["unstable","testing","stable"]'), github.ref_name) && (github.event_name == 'push' || (inputs.publish && inputs.source_sha == github.sha))
     needs: [test]
     runs-on: ubuntu-24.04
     permissions:
@@ -86,9 +95,21 @@ jobs:
           SHA: ${{ github.sha }}
           RUN: ${{ github.run_number }}
         run: |
-          set -eu
-          tag="build-${RUN}"
+          set -euo pipefail
+          test "$GITHUB_REF" = "refs/heads/$GITHUB_REF_NAME"
+          test "$(gh api "repos/$REPO/git/ref/heads/$GITHUB_REF_NAME" --jq .object.sha)" = "$SHA"
+          case "$GITHUB_REF_NAME" in
+            unstable) tag="unstable-build-${RUN}"; extra=(--prerelease --latest=false) ;;
+            testing) tag="testing-build-${RUN}"; extra=(--prerelease --latest=false) ;;
+            stable) tag="build-${RUN}"; extra=(--latest) ;;
+            *) exit 1 ;;
+          esac
+          if gh api "repos/$REPO/git/ref/tags/$tag" >/dev/null 2>&1; then
+            echo "Refusing to overwrite existing tag: $tag" >&2; exit 1
+          fi
+          printf '%s\n' "$SHA" > dist/source-revision.txt
+          (cd dist && sha256sum droidtop-agent-f95-adapter-* source-revision.txt > SHA256SUMS)
           ls -l dist
-          gh release create "$tag" dist/* --repo "$REPO" --target "$SHA" \
+          gh release create "$tag" dist/* "${extra[@]}" --repo "$REPO" --target "$SHA" \
             --title "Build ${RUN}" \
             --notes "Built from ${SHA}. Add it with: droidtop-agent contexts add <path to the program>. See CHANGELOG.md."
